@@ -1,14 +1,19 @@
+#+feature dynamic-literals
 package main
 
-import "core:fmt"
+import "./codex"
+import "./os/clipboard"
+import "./os/screenshot"
+import "./os/shortcuts"
+import "./os/automation"
+import wm "./os/window_manager"
+
 import "core:strings"
 import "core:sync"
-import win32 "core:sys/windows"
 import "core:thread"
+import "core:time"
 
-import "codex"
-import "os_utils"
-import "window"
+import win32 "core:sys/windows"
 
 visible_text: string
 text_drawn: sync.Mutex
@@ -21,29 +26,76 @@ set_visible_text :: proc(text: string) {
 	sync.mutex_unlock(&text_mutex)
 }
 
-screenshot_path :: "C:/Users/avimuser/Pictures/Screenshots/blah.png"
-on_copilot_key :: proc(t: ^thread.Thread) {
-	// os_utils.send_text_input(string(os_utils.get_clipboard_text()))
-	if !os_utils.take_screenshot(0, 219, 1920, 897, screenshot_path) {
-		return
-	}
-	set_visible_text("thinking...")
-	response, err := codex.query_image(screenshot_path)
-	if err != nil {
-		set_visible_text(fmt.tprint(err))
-		return
-	}
-	set_visible_text("typing")
-	os_utils.send_text_input(response)
-	set_visible_text("done")
+hwnd: win32.HWND
+image := false
+last_time_pressed: time.Time
+change_output_method := false
+type_output := false
+
+string_bool :: proc(a: bool) -> string {
+	return a ? "true" : "false"
 }
 
-hwnd: win32.HWND
+current_status_string :: proc() -> string {
+	builder: strings.Builder
+	strings.builder_init(&builder)
+	defer strings.builder_destroy(&builder)
+	strings.write_string(&builder, "image: ")
+	strings.write_string(&builder, string_bool(image))
+	strings.write_string(&builder, " type_output: ")
+	strings.write_string(&builder, string_bool(type_output))
+	return strings.clone(strings.to_string(builder))
+}
+
+change_input_mode :: proc(t: ^thread.Thread) {
+	if last_time_pressed != {} &&
+	   time.diff(last_time_pressed, time.now()) < time.Millisecond * 200 {
+		return
+	}
+	last_time_pressed = time.now()
+	change_output_method = !change_output_method
+	if change_output_method {
+		type_output = !type_output
+	} else {
+		image = !image
+	}
+	set_visible_text(current_status_string())
+}
+
+slopilot :: proc(t: ^thread.Thread) {
+	codex_query_fn := image ? codex.query : codex.query_image
+	screenshot_path := "C:/Users/avimuser/Pictures/Screenshots/blah.png"
+	codex_query: string
+	if image {
+		screenshot.take_screenshot(0, 219, 1920, 897, screenshot_path)
+		codex_query = screenshot_path
+	} else {
+		codex_query = string(clipboard.get_text())
+	}
+	resp, err := codex_query_fn(codex_query)
+	if type_output {
+	    automation.send_text_input(resp)
+	} else {
+	    set_visible_text(resp)
+	}
+}
 
 main :: proc() {
-	hwnd = window.open_window()
-	os_utils.set_on_copilot_key(on_copilot_key)
-	os_utils.set_keyboard_hook()
+	shortcuts.init_manager()
+	slopilot_shortcut := map[u32]bool {
+		91  = true,
+		160 = true,
+		134 = true,
+	}
+	change_input_shortcut := map[u32]bool {
+		255 = true,
+	}
+	shortcuts.register_shortcut(slopilot_shortcut, slopilot)
+	shortcuts.register_shortcut(change_input_shortcut, change_input_mode)
+
+	hwnd = wm.open_window()
+
+	visible_text = current_status_string()
 
 	render_thread = thread.create(render)
 	thread.start(render_thread)

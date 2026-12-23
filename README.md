@@ -1,3 +1,7 @@
 # Slopilot
 
-Scaffolded to run on windows, with displaying, auto typing, codex and local LLM/any GGUF model using llama.cpp
+Scaffolded to run only on windows, to display text and auto type, using codex as the LLM.
+
+## TODO
+
+- [ ] Add local LLM support with llama.cpp

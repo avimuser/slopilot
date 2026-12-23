@@ -1,8 +1,11 @@
-package os_utils
+#+build windows
+
+package screenshot
 
 import "core:fmt"
 import "core:image"
 import "core:image/png"
+
 import win "core:sys/windows"
 
 foreign import gdi32 "system:Gdi32.lib"
@@ -88,7 +91,6 @@ take_screenshot :: proc(x, y, width, height: i32, path: string) -> bool {
 		depth = 8,
 		pixels = pixels,
 	}
-
 
 	err := png.save_to_file(path, &img)
 	if err != nil {

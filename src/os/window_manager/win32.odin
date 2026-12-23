@@ -1,7 +1,10 @@
-package window
+#+build windows
+
+package window_manager
 
 import win32 "core:sys/windows"
 
+@(private)
 win_proc :: proc "std" (
 	handle: win32.HWND,
 	msg: u32,
