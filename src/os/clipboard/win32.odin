@@ -2,9 +2,10 @@
 
 package clipboard
 
+import "core:strings"
 import win32 "core:sys/windows"
 
-get_text :: proc() -> cstring {
+get_text :: proc() -> string {
 	if !win32.OpenClipboard(nil) {
 		return ""
 	}
@@ -19,7 +20,7 @@ get_text :: proc() -> cstring {
 	if text == nil {
 		return ""
 	}
-	win32.GlobalUnlock(win32.HGLOBAL(handle))
+	defer win32.GlobalUnlock(win32.HGLOBAL(handle))
 
-	return text
+	return strings.clone_from_cstring(text)
 }

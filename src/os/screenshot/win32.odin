@@ -74,6 +74,7 @@ take_screenshot :: proc(x, y, width, height: i32, path: string) -> bool {
 	byte_count := pixel_count * 4
 
 	pixels := make([dynamic]u8, byte_count)
+	defer delete(pixels)
 	src := (cast([^]u8)bits)[:byte_count]
 
 	for i in 0 ..< pixel_count {

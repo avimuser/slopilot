@@ -1,7 +1,7 @@
 #+feature dynamic-literals
 package main
 
-import "./codex"
+import "./ai/agy"
 import "./os/clipboard"
 import "./os/screenshot"
 import "./os/shortcuts"
@@ -16,14 +16,15 @@ import "core:time"
 import win32 "core:sys/windows"
 
 visible_text: string
-text_drawn: sync.Mutex
+text_drawn: sync.Sema
 text_mutex: sync.Mutex
 
 set_visible_text :: proc(text: string) {
 	sync.mutex_lock(&text_mutex)
-	visible_text = text
-	sync.mutex_unlock(&text_drawn)
+	delete(visible_text)
+	visible_text = strings.clone(text)
 	sync.mutex_unlock(&text_mutex)
+	sync.sema_post(&text_drawn)
 }
 
 hwnd: win32.HWND
@@ -37,14 +38,7 @@ string_bool :: proc(a: bool) -> string {
 }
 
 current_status_string :: proc() -> string {
-	builder: strings.Builder
-	strings.builder_init(&builder)
-	defer strings.builder_destroy(&builder)
-	strings.write_string(&builder, "image: ")
-	strings.write_string(&builder, string_bool(image))
-	strings.write_string(&builder, " type_output: ")
-	strings.write_string(&builder, string_bool(type_output))
-	return strings.clone(strings.to_string(builder))
+	return strings.concatenate({"image: ", string_bool(image), " type_output: ", string_bool(type_output)})
 }
 
 change_input_mode :: proc(t: ^thread.Thread) {
@@ -59,22 +53,39 @@ change_input_mode :: proc(t: ^thread.Thread) {
 	} else {
 		image = !image
 	}
-	set_visible_text(current_status_string())
+	status := current_status_string()
+	defer delete(status)
+	set_visible_text(status)
 }
 
 slopilot :: proc(t: ^thread.Thread) {
-	codex_query_fn := image ? codex.query : codex.query_image
+	ai_query_fn := image ? agy.query_image : agy.query
 	screenshot_path := "C:/Users/avimuser/Pictures/Screenshots/blah.png"
-	codex_query: string
+	ai_query: string
 	if image {
-		screenshot.take_screenshot(0, 219, 1920, 897, screenshot_path)
-		codex_query = screenshot_path
+        set_visible_text("screenshot")
+		if !screenshot.take_screenshot(0, 0, 1920, 1200, screenshot_path) {
+		    set_visible_text("screenshot failed")
+		    return
+		}
+		ai_query = screenshot_path
 	} else {
-		codex_query = string(clipboard.get_text())
+		ai_query = clipboard.get_text()
 	}
-	resp, err := codex_query_fn(codex_query)
+	defer if !image {
+		delete(ai_query)
+	}
+	set_visible_text("thinking")
+	resp, ok := ai_query_fn(ai_query)
+	defer delete(resp)
+	if !ok {
+        set_visible_text(resp)
+        return
+	}
 	if type_output {
+	    set_visible_text("writing")
 	    automation.send_text_input(resp)
+	    set_visible_text("done")
 	} else {
 	    set_visible_text(resp)
 	}
@@ -95,16 +106,15 @@ main :: proc() {
 
 	hwnd = wm.open_window()
 
-	visible_text = current_status_string()
+	status := current_status_string()
+	set_visible_text(status)
+	delete(status)
 
 	render_thread = thread.create(render)
 	thread.start(render_thread)
 
 	msg: win32.MSG
-	for win32.GetMessageW(&msg, nil, 0, 0) != 0 {
-		if msg.message == win32.WM_QUIT {
-			return
-		}
+	for win32.GetMessageW(&msg, nil, 0, 0) > 0 {
 		win32.TranslateMessage(&msg)
 		win32.DispatchMessageW(&msg)
 	}
@@ -114,7 +124,7 @@ render_thread: ^thread.Thread
 
 render :: proc(t: ^thread.Thread) {
 	for {
-		sync.mutex_lock(&text_drawn)
+		sync.sema_wait(&text_drawn)
 		window_dc := win32.GetDC(hwnd)
 		defer win32.ReleaseDC(hwnd, window_dc)
 
